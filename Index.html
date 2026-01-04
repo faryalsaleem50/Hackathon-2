@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PostApp - TABLE FIXED ✅</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="style.css">
+    <script>
+// Not logged in → Login page
+window.addEventListener('load', () => {
+    if (!localStorage.getItem('currentUser')) {
+        window.location.replace('login.html');
+    }
+});
+</script>
+
+</head>
+<body>
+    <!-- Navbar -->
+    <nav class="navbar" id="navbar" style="display: none;">
+        <div class="nav-container">
+            <div class="logo">📱 PostApp</div>
+            <div class="nav-links">
+                <button class="btn btn-secondary" id="myPostsBtn">My Posts</button>
+                <button class="btn btn-secondary" id="feedBtn">Feed</button>
+            </div>
+            <div class="user-info">
+               <div class="user-avatar" id="userAvatar" title="">U</div>
+
+                <button class="btn btn-danger" id="logoutBtn">Logout</button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Dashboard -->
+    <div id="dashboard" class="container page active">
+        <h1>✨ My Posts</h1>
+        <div style="text-align: center; margin-bottom: 2rem;">
+            <button class="btn btn-primary" id="newPostBtn">➕ New Post</button>
+        </div>
+        <div id="status"></div>
+
+        <div id="postForm" class="form-container" style="display: none;">
+            <h2 id="formTitle">Create New Post</h2>
+            <form id="postFormElement">
+                <div class="form-group">
+                    <label>Title</label>
+                    <input type="text" id="title" required>
+                </div>
+                <div class="form-group">
+                    <label>Image (Optional)</label>
+                    <input type="file" id="image" accept="image/*">
+                    <small style="color: #666;">JPG, PNG - Max 5MB</small>
+                </div>
+                <div class="form-group">
+                    <label>Content</label>
+                    <textarea id="content" rows="4" required></textarea>
+                </div>
+                <div style="display: flex; gap: 1rem; justify-content: flex-end;">
+                    <button type="submit" class="btn btn-primary">✅ Create Post</button>
+                    <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="posts-grid" id="myPosts">
+            <div class="loading">Loading your posts...</div>
+        </div>
+    </div>
+
+    <!-- Feed -->
+    <div id="feed" class="container page">
+        <h1>🌐 Main Feed</h1>
+        <div class="posts-grid" id="feedPosts">
+            <div class="loading">Loading feed...</div>
+        </div>
+    </div>
+
+    <!-- Modal -->
+    <div id="modal" class="modal">
+        <div class="modal-content">
+            <div id="modalContent"></div>
+            <button class="btn btn-secondary" id="closeModalBtn">Close</button>
+        </div>
+    </div>
+
+    <script>
+        // 🔥 SUPABASE CONFIG
+        const SUPABASE_URL = "https://hrirvzyfiepivaxwhsvx.supabase.co";
+        const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhyaXJ2enlmaWVwaXZheHdoc3Z4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjAyMTk0NTcsImV4cCI6MjA3NTc5NTQ1N30.scSsSbQVXujst-yo0i-2X50i0HFThBL04kZY9GHdBbM";
+
+      let client = null; 
+let editingId = null;
+const USER_ID = "demo-user-hackathon";
+let currentUser = null;  
+
+
+const savedUser = localStorage.getItem('currentUser');
+if (savedUser) {
+    window.currentUser = JSON.parse(savedUser);
+    console.log('✅ User loaded:', window.currentUser);
+    document.getElementById('userAvatar').textContent = window.currentUser.email.charAt(0).toUpperCase();
+}
+
+        // 🔥 PERFECT STATUS FUNCTION
+        function showStatus(msg, isError = false) {
+            const status = document.getElementById('status');
+            status.className = isError ? 'error' : 'success';
+            status.innerHTML = msg;
+            setTimeout(() => status.innerHTML = '', 4000);
+        }
+
+        // 🔥 CREATE POST - TABLE COMPATIBLE
+        window.createPostHandler = async function (e) {
+            e.preventDefault();
+
+            if (!client) {
+                showStatus('⏳ Connecting...', true);
+                return;
+            }
+
+            const title = document.getElementById('title').value.trim();
+            const content = document.getElementById('content').value.trim();
+
+            if (!title || !content) {
+                showStatus('❌ Title & content required!', true);
+                return;
+            }
+
+            try {
+                showStatus('⏳ Creating...', false);
+
+//  PERFECT IMAGE LOGIC - EDIT + CREATE
+let imageUrl = null;
+const imageFile = document.getElementById('image').files[0];
+
+// ✅ EDIT TIME BHI NEW IMAGE 
+if (imageFile) {  
+    try {
+        const fileName = `post_${Date.now()}_${Math.random().toString(36).substr(2, 9)}.jpg`;
+        const { error: uploadError } = await client.storage
+            .from('product_images')
+            .upload(fileName, imageFile);
+        
+        if (!uploadError) {
+            const { data: urlData } = client.storage
+                .from('product_images')
+                .getPublicUrl(fileName);
+            imageUrl = urlData.publicUrl;
+            console.log('🖼️ NEW IMAGE UPLOADED:', imageUrl);
+        }
+    } catch (imgError) {
+        console.warn('Image upload failed:', imgError.message);
+    }
+}
+
+                // 🔥  POST DATA -
+   const postData = {
+    title: title,
+    content: content,
+    image_url: imageUrl,  // ✅ New image ya null
+    user_id: window.currentUser ? window.currentUser.id : 'demo-user-hackathon',
+    user_email: window.currentUser ? window.currentUser.email : 'demo@postapp.com',
+    category: 'general'
+};
+
+
+
+
+                console.log('📤 Creating:', postData);
+
+                if (editingId) {
+                    // Update
+                    const { error } = await client
+                        .from('posts')
+                        .update(postData)
+                        .eq('id', editingId);
+                    if (error) throw error;
+                    showStatus('✅ Updated!');
+                } else {
+                    // CREATE - Fixed!
+                    const { data, error } = await client
+                        .from('posts')
+                        .insert([postData])  
+                        .select()
+                        .single();
+
+                    if (error) {
+                        console.error('🚨 FULL ERROR:', error);  
+                        throw error;
+                    }
+                    console.log('✅ Created:', data);
+                    showStatus('✅ Post created!');
+                }
+
+                // Reset form
+                document.getElementById('postFormElement').reset();
+                document.getElementById('postForm').style.display = 'none';
+                editingId = null;
+                document.getElementById('formTitle').textContent = 'Create New Post';
+
+                loadMyPosts();
+                loadFeed();
+
+            } catch (error) {
+                console.error('❌ FULL ERROR:', error.code, error.message, error.details);
+                showStatus(`❌ ${error.message}`, true);
+            }
+        };
+
+
+        // Load functions
+      async function loadMyPosts() {
+    if (!client || !window.currentUser) {
+        document.getElementById('myPosts').innerHTML = '<div class="loading">Login first...</div>';
+        return;
+    }
+    
+    try {
+        const { data, error } = await client
+            .from('posts')
+            .select('*')
+            .eq('user_id', window.currentUser.id)  // ✅ FIXED
+            .order('created_at', { ascending: false });
+        
+        renderPosts(data || [], 'myPosts', true);
+    } catch (error) {
+        console.error('My posts error:', error);
+        document.getElementById('myPosts').innerHTML = '<div class="error">No posts found</div>';
+    }
+}
+
+
+
+        async function loadFeed() {
+            if (!client) return;
+            try {
+                const { data, error } = await client
+                    .from('posts')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+
+                renderPosts(data || [], 'feedPosts', false);
+            } catch (error) {
+                document.getElementById('feedPosts').innerHTML = '<div class="error">Feed failed</div>';
+            }
+        }
+function renderPosts(posts, containerId, canEdit) {
+    const container = document.getElementById(containerId);
+    if (!posts.length) {
+        container.innerHTML = `<div class="loading">
+            ${containerId === 'myPosts' ? 'No posts yet! Create one!' : 'No posts in feed.'}
+        </div>`;
+        return;
+    }
+
+    container.innerHTML = posts.map(post => {
+        const time = post.created_at ?
+            new Date(post.created_at).toLocaleString('en-US', {
+                hour: '2-digit', minute: '2-digit',
+                day: 'numeric', month: 'short'
+            }) : 'Just now';
+
+const imageHtml = post.image_url ? `
+    <div style="margin: 1rem 0; text-align: center;">
+        <img src="${post.image_url}?t=${Date.now()}" 
+             alt="Post image" 
+             style="max-width: 100%; height: 200px; object-fit: cover; border-radius: 10px; box-shadow: 0 5px 15px rgba(0,0,0,0.1);"
+             onerror="this.style.display='none'">
+    </div>
+` : '';
+
+
+        // 🔥 FIXED onclick - 
+        const onclickAction = canEdit ? `editPost('${post.id}')` : `showFullPost('${post.id}')`;
+
+        return `
+            <div class="post-card ${canEdit ? '' : 'feed-post'}" onclick="${onclickAction}" style="cursor: pointer;">
+                <div class="post-header">
+                    <div>
+                        <div class="post-author">${post.user_email || 'Anonymous'}</div>
+                        <div class="post-time">${time}</div>
+                    </div>
+                    ${canEdit ? `
+                        <div class="post-actions">
+                            <button class="btn btn-secondary" onclick="event.stopPropagation(); editPost('${post.id}')" style="padding:0.4rem 0.8rem;font-size:0.8rem;">Edit</button>
+                            <button class="btn btn-danger" onclick="event.stopPropagation(); deletePost('${post.id}')" style="padding:0.4rem 0.8rem;font-size:0.8rem;">Delete</button>
+                        </div>
+                    ` : ''}
+                </div>
+                <div class="post-content">
+                    <h3 class="post-title">${post.title}</h3>
+                    <p>${post.content.length > 100 ? post.content.substring(0, 100) + '...' : post.content}</p>
+                    ${imageHtml}
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+        // Global functions for onclick
+        window.deletePost = async function (id) {
+            if (!confirm('Delete this post?')) return;
+            try {
+                const { error } = await client.from('posts').delete().eq('id', id);
+                if (error) throw error;
+                showStatus('✅ Deleted!');
+                loadMyPosts();
+                loadFeed();
+            } catch (error) {
+                showStatus('❌ Delete failed!', true);
+            }
+        };
+
+     window.editPost = async function(id) {
+    try {
+        const { data } = await client.from('posts').select('*').eq('id', id).single();
+        
+        editingId = id;
+        document.getElementById('formTitle').textContent = 'Edit Post';
+        document.getElementById('title').value = data.title;
+        document.getElementById('content').value = data.content;
+        document.getElementById('image').value = '';  // 🔥 IMAGE FIELD CLEAR
+        
+        // Existing image show (optional preview)
+        if (data.image_url) {
+            console.log('Current image:', data.image_url);
+        }
+        
+        document.getElementById('postForm').style.display = 'block';
+    } catch (error) {
+        showStatus('❌ Edit failed!', true);
+    }
+};
+
+      window.showFullPost = async function(id) {
+    try {
+        const { data } = await client.from('posts').select('*').eq('id', id).single();
+        if (!data) return;
+
+        const time = data.created_at ? 
+            new Date(data.created_at).toLocaleString('en-US', { 
+                hour: '2-digit', minute: '2-digit', 
+                day: 'numeric', month: 'short' 
+            }) : 'Just now';
+
+        const imageHtml = data.image_url ? `
+            <div style="margin: 1.5rem 0; text-align: center;">
+                <img src="${data.image_url}" 
+                     alt="Post image" 
+                     style="max-width: 100%; max-height: 400px; object-fit: cover; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.2);">
+            </div>
+        ` : '';
+
+        document.getElementById('modalContent').innerHTML = `
+            <h2>${data.title}</h2>
+            <div style="display: flex; justify-content: space-between; color: #666; margin-bottom: 1rem;">
+                <span>By ${data.user_email || 'Anonymous'}</span>
+                <span>${time}</span>
+            </div>
+            ${imageHtml}
+            <div style="line-height: 1.8;">${data.content}</div>
+        `;
+        document.getElementById('modal').classList.add('active');
+    } catch (error) {
+        console.error('Modal error:', error);
+    }
+};
+
+
+        function closeModal() {
+            document.getElementById('modal').classList.remove('active');
+        }
+
+        function showPage(pageId) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.getElementById(pageId).classList.add('active');
+            if (pageId === 'dashboard') loadMyPosts();
+            else loadFeed();
+        }
+
+        function toggleForm() {
+            const form = document.getElementById('postForm');
+            if (form.style.display === 'block') {
+                document.getElementById('postFormElement').reset();
+                form.style.display = 'none';
+                editingId = null;
+                document.getElementById('formTitle').textContent = 'Create New Post';
+            } else {
+                editingId = null;
+                document.getElementById('formTitle').textContent = 'Create New Post';
+                document.getElementById('postFormElement').reset();
+                form.style.display = 'block';
+                document.getElementById('title').focus();
+            }
+        }
+
+      function logout() {
+    // Clear user data
+    window.currentUser = null;
+    localStorage.removeItem('currentUser');
+    
+    // Hide dashboard
+    document.getElementById('navbar').style.display = 'none';
+    
+    showStatus('👋 Logged out! Redirecting to login...');
+    
+    // Redirect to LOGIN PAGE (5 seconds)
+    setTimeout(() => {
+        window.location.href = "login.html";  // ✅ LOGIN FILE NAME
+    }, 1500);
+}
+
+        // 🔥 PERFECT INITIALIZATION
+        async function initApp() {
+            console.log('🚀 PostApp starting...');
+
+            // Wait for Supabase
+            await new Promise(resolve => {
+                if (window.supabase) {
+                    resolve();
+                } else {
+                    const check = setInterval(() => {
+                        if (window.supabase) {
+                            clearInterval(check);
+                            resolve();
+                        }
+                    }, 50);
+                }
+            });
+
+            client = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+            console.log('✅ Supabase connected! Ready to create posts!');
+            
+document.getElementById('navbar').style.display = 'block';
+document.getElementById('userAvatar').textContent = window.currentUser?.email?.charAt(0).toUpperCase() || 'U';
+document.getElementById('userAvatar').title = window.currentUser?.email || '';
+
+            // All event listeners
+            document.getElementById('newPostBtn').onclick = toggleForm;
+            document.getElementById('cancelBtn').onclick = toggleForm;
+            document.getElementById('myPostsBtn').onclick = () => showPage('dashboard');
+            document.getElementById('feedBtn').onclick = () => showPage('feed');
+            document.getElementById('logoutBtn').onclick = logout;
+            document.getElementById('closeModalBtn').onclick = closeModal;
+            document.getElementById('postFormElement').onsubmit = window.createPostHandler;
+
+            loadMyPosts();
+            loadFeed();
+        }
+
+        window.addEventListener('load', initApp);
+    </script>
+</body>
+
+</html>
